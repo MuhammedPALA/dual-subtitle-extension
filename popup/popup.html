@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <title>Altyazı Eklentisi</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="container">
+    <h1>🎬 Altyazı Eklentisi</h1>
+
+    <!-- Üst Altyazı -->
+    <div class="slot-card">
+      <div class="slot-header">
+        <span class="dot white-dot"></span>
+        <span class="slot-title">Üst Altyazı (Beyaz)</span>
+        <button class="clear-btn hidden" id="clear1">✕</button>
+      </div>
+      <button class="lang-btn" id="langBtn1">
+        <span id="langLabel1">Dil Seç ▼</span>
+      </button>
+      <div id="status1" class="slot-status"></div>
+    </div>
+
+    <!-- Alt Altyazı -->
+    <div class="slot-card">
+      <div class="slot-header">
+        <span class="dot yellow-dot"></span>
+        <span class="slot-title">Alt Altyazı (Sarı)</span>
+        <button class="clear-btn hidden" id="clear2">✕</button>
+      </div>
+      <button class="lang-btn" id="langBtn2">
+        <span id="langLabel2">Dil Seç ▼</span>
+      </button>
+      <div id="status2" class="slot-status"></div>
+    </div>
+
+    <!-- Yakalanan dil bilgisi -->
+    <div id="captured-info" class="info-box"></div>
+
+    <div class="btn-row">
+      <button id="reloadPageBtn" class="btn-reload">↺ Sayfayı Yenile</button>
+      <button id="refreshBtn" class="btn-secondary">🔄 Listeyi Tazele</button>
+    </div>
+    <div class="btn-row">
+      <button id="clearAllBtn" class="btn-danger">🗑️ Altyazıları Temizle</button>
+    </div>
+  </div>
+
+  <!-- Tam ekran dil seçici -->
+  <div id="lang-picker" class="lang-picker hidden">
+    <div class="picker-header">
+      <span>🌍 Dil Seç</span>
+      <button id="closePicker">✕</button>
+    </div>
+    <div id="lang-grid"></div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
