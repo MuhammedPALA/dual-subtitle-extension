@@ -32,20 +32,21 @@ let lang2Code     = null; // seçili Dil 2 kodu
 let activeSlot    = null; // hangi slot için picker açık: 1 veya 2
 
 // ── DOM ──
-const langBtn1     = document.getElementById('langBtn1');
-const langBtn2     = document.getElementById('langBtn2');
-const langLabel1   = document.getElementById('langLabel1');
-const langLabel2   = document.getElementById('langLabel2');
-const status1      = document.getElementById('status1');
-const status2      = document.getElementById('status2');
-const clear1Btn    = document.getElementById('clear1');
-const clear2Btn    = document.getElementById('clear2');
-const capturedInfo = document.getElementById('captured-info');
-const refreshBtn   = document.getElementById('refreshBtn');
-const clearAllBtn  = document.getElementById('clearAllBtn');
-const langPicker   = document.getElementById('lang-picker');
-const langGrid     = document.getElementById('lang-grid');
-const closePicker  = document.getElementById('closePicker');
+const langBtn1          = document.getElementById('langBtn1');
+const langBtn2          = document.getElementById('langBtn2');
+const langLabel1        = document.getElementById('langLabel1');
+const langLabel2        = document.getElementById('langLabel2');
+const status1           = document.getElementById('status1');
+const status2           = document.getElementById('status2');
+const clear1Btn         = document.getElementById('clear1');
+const clear2Btn         = document.getElementById('clear2');
+const capturedInfo      = document.getElementById('captured-info');
+const refreshBtn        = document.getElementById('refreshBtn');
+const clearAllBtn       = document.getElementById('clearAllBtn');
+const reloadPageBtn     = document.getElementById('reloadPageBtn');
+const langPicker        = document.getElementById('lang-picker');
+const langGrid          = document.getElementById('lang-grid');
+const closePicker       = document.getElementById('closePicker');
 
 // ── Dil butonlarını güncelle ──
 function updateButtons() {
@@ -66,16 +67,23 @@ function updateCapturedInfo() {
     capturedInfo.style.color = '#888';
     return;
   }
-  const codes = [...new Set(capturedList.map(s => s.langCode).filter(Boolean))];
+  const known   = capturedList.filter(s => s.langCode && s.langCode !== '??');
+  const unknown = capturedList.filter(s => !s.langCode || s.langCode === '??');
+
+  const codes  = [...new Set(known.map(s => s.langCode))];
   const labels = codes.map(c => (LANG_MAP[c]?.flag || '') + ' ' + (LANG_MAP[c]?.name || c)).join(', ');
-  capturedInfo.textContent = `✅ Yakalanan: ${labels}`;
-  capturedInfo.style.color = '#55cc88';
+
+  let txt = `✅ Yakalanan: ${labels || '—'}`;
+  if (unknown.length) txt += `  •  ⚠️ ${unknown.length} tespit edilemeyen`;
+
+  capturedInfo.textContent = txt;
+  capturedInfo.style.color = unknown.length ? '#ffaa44' : '#55cc88';
 }
 
 // ── Background'dan altyazıları yükle ──
 function loadCaptured(cb) {
   chrome.runtime.sendMessage({ action: 'getCapturedSubtitles', tabId: currentTabId }, (res) => {
-    if (chrome.runtime.lastError) { capturedList = []; if (cb) cb(); return; }
+    if (chrome.runtime.lastError) { capturedList = []; updateCapturedInfo(); if (cb) cb(); return; }
     capturedList = (res?.subtitles) || [];
     updateCapturedInfo();
     if (cb) cb();
@@ -83,14 +91,41 @@ function loadCaptured(cb) {
 }
 
 // ── Dil için yakalanan altyazıyı bul ──
-function findSubtitle(langCode) {
-  // Tam eşleşme
-  let found = capturedList.find(s => s.langCode === langCode);
-  if (!found) {
-    // Prefix eşleşme: TR-2 gibi
-    found = capturedList.find(s => s.label && s.label.startsWith(langCode));
+function findSubtitle(langCode, slot = null) {
+  // Aynı dilde birden fazla kayıt varsa en yüksek cueCount olanı seç
+  const byScore = (arr) => arr
+    .map((s, i) => ({ i, s }))
+    .sort((a, b) => (b.s.cueCount || 0) - (a.s.cueCount || 0));
+
+  // 1. Tam eşleşme
+  let candidates = capturedList.filter(s => s.langCode === langCode);
+  if (candidates.length) return byScore(candidates).map(x => capturedList.indexOf(x.s))[0];
+
+  // 2. Prefix eşleşme: TR-2 gibi
+  candidates = capturedList.filter(s => s.label && s.label.startsWith(langCode));
+  if (candidates.length) return byScore(candidates).map(x => capturedList.indexOf(x.s))[0];
+
+  // 2b. EN-US / en_GB gibi kod türevleri
+  candidates = capturedList.filter(s => (s.langCode || '').toUpperCase().startsWith(langCode));
+  if (candidates.length) return byScore(candidates).map(x => capturedList.indexOf(x.s))[0];
+
+  // 3. Tespit edilemeyen (??) altyazılar için fallback
+  if (langCode === 'EN' || langCode === 'TR') {
+    const otherCode = slot === 1 ? lang2Code : lang1Code;
+    const otherIdx  = otherCode ? (
+      capturedList.findIndex(s =>
+        s.langCode === otherCode ||
+        (s.label && s.label.startsWith(otherCode)) ||
+        (s.langCode || '').toUpperCase().startsWith(otherCode)
+      )
+    ) : -1;
+    const found = capturedList.find((s, i) =>   // DÜZELTME: 'let' → 'const' ile düzgün kapsamda tanımlandı
+      (s.langCode === '??' || !s.langCode) && i !== otherIdx
+    );
+    if (found) return capturedList.indexOf(found);
   }
-  return found ? capturedList.indexOf(found) : -1;
+
+  return -1;
 }
 
 // ── Altyazı seç ve uygula ──
@@ -104,10 +139,23 @@ function applyLang(slot, langCode) {
   const statusEl = slot === 1 ? status1 : status2;
   const slotKey  = slot === 1 ? 'lang1' : 'lang2';
 
-  const idx = findSubtitle(langCode);
+  const idx = findSubtitle(langCode, slot);
   if (idx === -1) {
-    statusEl.textContent = '⚠️ Bu dil henüz yakalanamadı. Videoyu oynatıp Yenile\'ye basın.';
-    statusEl.style.color = '#ff9944';
+    // Ağdan yakalanmadıysa sayfadaki textTracks üzerinden dene
+    chrome.runtime.sendMessage({
+      action: 'applySubtitleByLang', tabId: currentTabId, langCode, slot: slotKey
+    }, (res) => {
+      if (chrome.runtime.lastError || !res?.success) {
+        statusEl.textContent = '⚠️ Bu dil henüz yakalanamadı. Videoyu oynatıp Yenile\'ye basın.';
+        statusEl.style.color = '#ff9944';
+      } else {
+        const l = LANG_MAP[langCode];
+        const meta = res?.cueCount ? ` (${res.cueCount} cue, textTrack)` : ' (textTrack)';
+        statusEl.textContent = `✅ ${l?.flag || ''} ${l?.name || langCode} eklendi!${meta}`;
+        statusEl.style.color = '#55cc88';
+        setTimeout(() => { statusEl.textContent = ''; }, 3000);
+      }
+    });
     return;
   }
 
@@ -119,7 +167,9 @@ function applyLang(slot, langCode) {
       statusEl.style.color = '#ff6666';
     } else {
       const l = LANG_MAP[langCode];
-      statusEl.textContent = `✅ ${l?.flag || ''} ${l?.name || langCode} eklendi!`;
+      const sub = capturedList[idx];
+      const meta = sub?.cueCount ? ` (${sub.cueCount} cue)` : '';
+      statusEl.textContent = `✅ ${l?.flag || ''} ${l?.name || langCode} eklendi!${meta}`;
       statusEl.style.color = '#55cc88';
       setTimeout(() => { statusEl.textContent = ''; }, 3000);
     }
@@ -132,9 +182,9 @@ function openPicker(slot) {
   langGrid.innerHTML = '';
 
   LANGUAGES.forEach(lang => {
-    const btn = document.createElement('button');
+    const btn     = document.createElement('button');
     const isActive = slot === 1 ? lang1Code === lang.code : lang2Code === lang.code;
-    const isAvail  = findSubtitle(lang.code) !== -1;
+    const isAvail  = findSubtitle(lang.code, slot) !== -1;
 
     btn.className = 'lang-option' + (isActive ? ' selected' : '') + (isAvail ? ' available' : '');
 
@@ -214,14 +264,23 @@ function restoreState(cb) {
   });
 }
 
-// ── Yeni altyazı yakalandığında ──
+// ── Yeni altyazı yakalandığında / temizlenince ──
 chrome.runtime.onMessage.addListener((msg) => {
   if (msg.action === 'subtitleCaptured' && msg.tabId === currentTabId) {
     loadCaptured(() => {
       // Seçili dil yeni yakalandıysa otomatik uygula
-      if (lang1Code && findSubtitle(lang1Code) !== -1 && !status1.textContent.includes('✅')) applyLang(1, lang1Code);
-      if (lang2Code && findSubtitle(lang2Code) !== -1 && !status2.textContent.includes('✅')) applyLang(2, lang2Code);
+      if (lang1Code && findSubtitle(lang1Code, 1) !== -1 && !status1.textContent.includes('✅')) applyLang(1, lang1Code);
+      if (lang2Code && findSubtitle(lang2Code, 2) !== -1 && !status2.textContent.includes('✅')) applyLang(2, lang2Code);
     });
+  }
+
+  // Sayfa yenilendi / navigate edildi → captured listesini sıfırla,
+  // dil seçimlerini KORU (kullanıcı tekrar seçmek zorunda kalmasın)
+  if (msg.action === 'subtitlesCleared' && msg.tabId === currentTabId) {
+    capturedList = [];
+    updateCapturedInfo();
+    status1.textContent = '';
+    status2.textContent = '';
   }
 });
 
@@ -237,4 +296,19 @@ chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
       if (lang2Code) applyLang(2, lang2Code);
     });
   });
+});
+
+// ── Popup açıkken tab yüklenince (sayfa yenilendi / geçiş yapıldı) ──
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (tabId !== currentTabId) return;
+
+  if (changeInfo.status === 'complete') {
+    // Sayfa tamamen yüklendi: kısa bekleme sonrası altyazıları yenile
+    setTimeout(() => {
+      loadCaptured(() => {
+        if (lang1Code && findSubtitle(lang1Code, 1) !== -1) applyLang(1, lang1Code);
+        if (lang2Code && findSubtitle(lang2Code, 2) !== -1) applyLang(2, lang2Code);
+      });
+    }, 800);
+  }
 });
