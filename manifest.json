@@ -7,8 +7,7 @@
     "activeTab",
     "scripting",
     "webRequest",
-    "storage",
-    "tabs"
+    "storage"
   ],
   "host_permissions": ["<all_urls>"],
   "action": {
